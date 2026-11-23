@@ -12,6 +12,7 @@ import { getStats, getSpecies, getTrees, reloadData } from '../data.js';
 import { renderImage } from '../ui.js';
 import * as db from '../backend.js';
 import { isConfigured, login as fbLogin, logout as fbLogout, currentUser, getUserRole } from '../backend.js';
+import { buscadorDirecciones, distanciaM } from '../geocode.js';
 
 // Fecha de un valor que puede venir como Timestamp de Firestore o ISO/Date.
 const aFecha = v => v == null ? null : (v.toDate ? v.toDate() : new Date(v));
@@ -315,12 +316,56 @@ async function arboles(c) {
     canWrite && _ctx.configured ? el('button', { class: 'btn btn-primary btn-sm', text: '➕ Nuevo árbol', onclick: () => nuevoArbol() }) : null,
   ]));
 
+  c.append(cercaDeDireccion(canWrite));
+
   const tableWrap = el('div', { style: 'overflow-x:auto' });
   const pager = el('div', { style: 'display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:10px' });
   c.append(tableWrap, pager);
 
   if (_ctx.configured) return arbolesFirestore(tableWrap, pager, canWrite);
   return arbolesEstatico(c, tableWrap, pager);
+}
+
+// Buscar árboles cerca de una dirección (p. ej. «San Ricardo 876, Lo Prado»).
+// Usa los árboles publicados; muestra los que están a menos de RADIO metros.
+function cercaDeDireccion(canWrite) {
+  const RADIO = 100;
+  const res = el('div');
+  const box = el('div', { class: 'card card-pad', style: 'margin-bottom:16px' }, [
+    el('label', { class: 'filter-title', text: `Buscar árboles cerca de una dirección (${RADIO} m)` }),
+    buscadorDirecciones({ id: 'buscador-admin-direccion', onSelect: lugar => {
+      const cercanos = getTrees().map(f => ({ f, d: distanciaM(lugar.lat, lugar.lng, f.geometry.coordinates[1], f.geometry.coordinates[0]) }))
+        .filter(x => x.d <= RADIO).sort((a, b) => a.d - b.d).slice(0, 50);
+      res.innerHTML = '';
+      const qs = new URLSearchParams({ lat: lugar.lat.toFixed(6), lng: lugar.lng.toFixed(6), dir: lugar.titulo, sub: lugar.sub || '' });
+      res.append(el('p', { class: 'muted', style: 'margin:12px 0 8px;font-size:.88rem' }, [
+        `${cercanos.length ? fmt(cercanos.length) : 'Ningún'} árbol${cercanos.length === 1 ? '' : 'es'} a menos de ${RADIO} m de `, el('strong', { text: lugar.titulo }),
+        lugar.precision ? ` (${lugar.precision.toLowerCase()})` : '', ' · ', el('a', { href: `#/mapa?${qs}`, text: 'Ver en el mapa' }),
+      ]));
+      if (!cercanos.length) return;
+      const table = el('table', { class: 'data-table' });
+      table.append(el('thead', {}, [el('tr', {}, ['Distancia', 'Código', 'Especie', 'Dirección', ''].map(h => el('th', { text: h })))]));
+      const tb = el('tbody');
+      cercanos.forEach(({ f, d }) => {
+        const p = f.properties;
+        tb.append(el('tr', {}, [
+          el('td', { text: `${Math.round(d)} m` }), el('td', {}, [el('strong', { text: p.codigo })]),
+          el('td', { text: p.e || '—' }), el('td', { text: p.dir || '—' }),
+          el('td', { style: 'white-space:nowrap' }, [
+            el('a', { href: `#/arbol/${p.id}`, style: 'margin-right:10px', text: 'Ver' }),
+            canWrite && _ctx.configured ? el('button', { class: 'link-btn', text: 'Editar', onclick: async () => {
+              const doc = await db.getArbol(p.id);
+              if (doc) editarArbol(doc); else toast('Ese árbol no está en Firestore (carga el catastro base).');
+            } }) : null,
+          ]),
+        ]));
+      });
+      table.append(tb);
+      res.append(el('div', { style: 'overflow-x:auto;max-height:340px;overflow-y:auto' }, [table]));
+    } }),
+    res,
+  ]);
+  return box;
 }
 
 async function arbolesFirestore(tableWrap, pager, canWrite) {
@@ -399,7 +444,16 @@ function arbolForm(d = {}) {
     el('label', { class: 'filter-title', text: label }),
     el('input', { class: 'input', id, value: val ?? '', style: 'margin:4px 0 10px', ...attrs }),
   ]);
+  // Buscar una dirección rellena latitud, longitud y dirección.
+  const geo = buscadorDirecciones({ placeholder: 'Buscar dirección para ubicar el árbol (ej.: San Ricardo 876)…', onSelect: l => {
+    document.getElementById('af-lat').value = l.lat.toFixed(6);
+    document.getElementById('af-lon').value = l.lng.toFixed(6);
+    const dir = document.getElementById('af-dir');
+    if (!dir.value.trim()) dir.value = l.titulo;
+    toast(`Ubicación: ${l.titulo}${l.precision ? ` (${l.precision.toLowerCase()})` : ''}`);
+  } });
   return el('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:0 14px' }, [
+    el('div', { style: 'grid-column:1 / -1;margin-bottom:12px' }, [el('label', { class: 'filter-title', text: 'Ubicar por dirección' }), geo]),
     f('af-codigo', 'Código', d.codigo),
     f('af-especie', 'Especie (nombre común)', d.especieKey),
     f('af-sci', 'Nombre científico', d.nombreCientifico),

@@ -6,6 +6,7 @@ import { getSpecies, getStats, getTrees, filterTrees, getSpeciesBySlug } from '.
 import { TreeMap, BASEMAPS } from '../map.js';
 import { buildFicha } from '../ui.js';
 import { listCapas, getCapaGeoJSON } from '../backend.js';
+import { buscadorDirecciones, distanciaM } from '../geocode.js';
 
 export async function renderMapa(main, params = {}) {
   main.innerHTML = '';
@@ -33,8 +34,27 @@ export async function renderMapa(main, params = {}) {
   const topbar = el('div', { class: 'map-topbar' });
   const pillCount = el('div', { class: 'map-pill', html: `${ICON.tree} <span id="mp-count"><b>—</b> árboles</span>` });
   const pillZone = el('div', { class: 'map-pill', id: 'mp-zone', hidden: true });
-  topbar.append(pillCount, pillZone);
+  // Buscador de direcciones (p. ej. «San Ricardo 876, Lo Prado»)
+  const geo = buscadorDirecciones({ onSelect: lugar => mostrarLugar(lugar), id: 'buscador-direccion' });
+  const pillGeo = el('div', { class: 'map-pill map-geo' }, [geo]);
+  topbar.append(pillGeo, pillCount, pillZone);
   canvas.append(topbar);
+
+  // Marcador del lugar buscado + árboles a menos de 50 m
+  let marcadorLugar = null;
+  function mostrarLugar({ titulo, sub, lat, lng }) {
+    const L = window.L;
+    if (!tm.map) return;
+    if (marcadorLugar) marcadorLugar.remove();
+    const cercanos = getTrees().filter(f => distanciaM(lat, lng, f.geometry.coordinates[1], f.geometry.coordinates[0]) <= 50).length;
+    marcadorLugar = L.marker([lat, lng], {
+      icon: L.divIcon({ className: '', html: '<span class="geo-marker"></span>', iconSize: [22, 22], iconAnchor: [11, 11] }),
+      keyboard: false, zIndexOffset: 1500,
+    }).addTo(tm.map);
+    marcadorLugar.bindTooltip(`<strong>${esc(titulo)}</strong>${sub ? `<br>${esc(sub)}` : ''}<br><small>${cercanos ? `${fmt(cercanos)} árbol${cercanos === 1 ? '' : 'es'} a menos de 50 m` : 'Sin árboles registrados a menos de 50 m'}</small>`,
+      { direction: 'top', offset: [0, -12], permanent: true });
+    tm.map.flyTo([lat, lng], 18, { duration: 0.6 });
+  }
 
   // ---------- Herramientas ----------
   const toolbar = el('div', { class: 'map-toolbar' });
@@ -185,6 +205,12 @@ export async function renderMapa(main, params = {}) {
   if (params.especie) {
     const s = getSpeciesBySlug(params.especie);
     if (s) { toast(`Mostrando ${fmt(s.individuos)} · ${s.comun}`); tm.fitTo(current); }
+  } else if (Number.isFinite(+params.lat) && Number.isFinite(+params.lng) && params.lat !== '') {
+    // Llegada desde el buscador general: #/mapa?lat=..&lng=..&dir=..
+    const lugar = { titulo: params.dir || 'Dirección buscada', sub: params.sub || '', lat: +params.lat, lng: +params.lng };
+    tm.map.setView([lugar.lat, lugar.lng], 17);
+    mostrarLugar(lugar);
+    geo.input.value = lugar.titulo;
   } else {
     tm.fitTo(current);
   }

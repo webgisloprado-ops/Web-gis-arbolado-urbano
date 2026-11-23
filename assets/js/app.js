@@ -13,6 +13,7 @@ import { renderEstadisticas } from './pages/estadisticas.js';
 import { renderImportar } from './pages/importar.js';
 import { renderAdmin } from './pages/admin.js';
 import { isConfigured, currentUser, getUserRole, puedeImportar } from './backend.js';
+import { buscarDireccion } from './geocode.js';
 
 const main = document.getElementById('main');
 
@@ -62,13 +63,40 @@ document.addEventListener('keydown', e => {
 $$('.search-hint .chip').forEach(c => c.addEventListener('click', () => { searchInput.value = c.dataset.q; runSearch(c.dataset.q); }));
 searchInput.addEventListener('input', debounce(e => runSearch(e.target.value), 140));
 
+// Direcciones (Esri + OpenStreetMap) en el buscador general: se muestran
+// debajo de especies y árboles y abren el mapa en ese punto.
+let geoCtrl = null;
+async function buscarDireccionesGlobal(q) {
+  if (geoCtrl) geoCtrl.abort();
+  if (q.trim().length < 3) return;
+  geoCtrl = new AbortController();
+  const caja = el('div', { class: 'search-geo' }, [el('div', { class: 'search-geo-title', text: 'Direcciones · buscando…' })]);
+  searchResults.append(caja);
+  try {
+    const lugares = await buscarDireccion(q, { signal: geoCtrl.signal });
+    caja.innerHTML = '';
+    caja.append(el('div', { class: 'search-geo-title', text: lugares.length ? 'Direcciones y lugares' : 'Direcciones: sin resultados' }));
+    lugares.forEach(l => {
+      const qs = new URLSearchParams({ lat: l.lat.toFixed(6), lng: l.lng.toFixed(6), dir: l.titulo, sub: l.sub || '' });
+      caja.append(el('a', { href: `#/mapa?${qs}`, onclick: closeSearch }, [
+        el('div', { class: 'r-thumb', style: 'display:grid;place-items:center;font-size:20px', text: '📍' }),
+        el('div', {}, [el('div', { class: 'r-main', text: l.titulo }), el('div', { class: 'r-sub', text: l.sub || 'Dirección' })]),
+        l.precision ? el('span', { class: 'r-tag badge badge-blue', text: l.precision }) : null,
+      ]));
+    });
+  } catch (e) {
+    if (e.name !== 'AbortError') { caja.innerHTML = ''; caja.append(el('div', { class: 'search-geo-title', text: e.message })); }
+  }
+}
+
 function runSearch(q) {
   if (!window.__dataReady) return;
   const res = search(q);
   searchResults.innerHTML = '';
-  if (!q.trim()) return;
+  if (!q.trim()) { if (geoCtrl) geoCtrl.abort(); return; }
   if (!res.species.length && !res.trees.length) {
-    searchResults.append(el('div', { style: 'padding:20px;text-align:center;color:var(--text-3)', text: 'Sin resultados' }));
+    searchResults.append(el('div', { style: 'padding:14px 20px;text-align:center;color:var(--text-3)', text: 'Sin especies ni árboles con ese nombre' }));
+    buscarDireccionesGlobal(q);
     return;
   }
   res.species.forEach(s => {
@@ -89,6 +117,7 @@ function runSearch(q) {
     ]);
     searchResults.append(a);
   });
+  buscarDireccionesGlobal(q);
 }
 
 // ---------- Router ----------
