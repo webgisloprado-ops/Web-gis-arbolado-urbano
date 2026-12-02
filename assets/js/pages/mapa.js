@@ -86,12 +86,28 @@ export async function renderMapa(main, params = {}) {
   drawer.append(drawerClose, drawerBody);
   canvas.append(drawer);
 
-  // Manija móvil para el panel de filtros
-  const handle = el('div', { class: 'filters-handle', onclick: () => panel.classList.toggle('open') });
-  panel.append(handle);
+  // ---------- Filtros en el celular: botón flotante + hoja inferior ----------
+  const backdrop = el('div', { class: 'filters-backdrop', onclick: () => cerrarFiltros() });
+  layout.append(backdrop);
+  const badgeFiltros = el('span', { class: 'mf-badge', hidden: true });
+  const btnFiltros = el('button', { class: 'map-filters-btn', type: 'button', 'aria-controls': 'filters-panel', 'aria-expanded': 'false',
+    html: '<svg viewBox="0 0 24 24"><path d="M3 5h18M6 12h12M10 19h4"/></svg><span>Filtros</span>', onclick: () => abrirFiltros() });
+  btnFiltros.append(badgeFiltros);
+  canvas.append(btnFiltros);
+  function abrirFiltros() { panel.classList.add('open'); layout.classList.add('filtros-abiertos'); btnFiltros.setAttribute('aria-expanded', 'true'); }
+  function cerrarFiltros() { panel.classList.remove('open'); layout.classList.remove('filtros-abiertos'); btnFiltros.setAttribute('aria-expanded', 'false'); }
 
   // ---------- Construcción del panel de filtros ----------
-  buildFilters(panel, species, stats, filters, apply);
+  const verResultados = el('button', { class: 'btn btn-primary filters-ver', type: 'button', onclick: () => cerrarFiltros() });
+  buildFilters(panel, species, stats, filters, apply, cerrarFiltros);
+  panel.append(el('div', { class: 'filters-footer' }, [verResultados]));
+
+  // En el celular, las herramientas van debajo de la barra superior (cuyo alto varía).
+  const movil = window.matchMedia('(max-width:780px)');
+  const ubicarToolbar = () => { toolbar.style.top = movil.matches ? `${topbar.offsetTop + topbar.offsetHeight + 10}px` : ''; };
+  const roTopbar = new ResizeObserver(ubicarToolbar); roTopbar.observe(topbar);
+  movil.addEventListener('change', ubicarToolbar);
+  main._roTopbar = roTopbar;
 
   // ---------- Selección ----------
   let current = getTrees();
@@ -122,6 +138,10 @@ export async function renderMapa(main, params = {}) {
     current = filterTrees(filters);
     const cnt = pillCount.querySelector('#mp-count');
     if (cnt) cnt.innerHTML = `<b>${fmt(current.length)}</b> de ${fmt(getTrees().length)} árboles`;
+    const activos = filters.species.size + filters.sectores.size + [filters.hMin, filters.hMax, filters.dMin, filters.dMax].filter(v => v != null).length
+      + (filters.soloIdentificadas ? 1 : 0) + (filters.soloNativas ? 1 : 0);
+    badgeFiltros.hidden = !activos; badgeFiltros.textContent = activos;
+    verResultados.textContent = `Ver ${fmt(current.length)} árbol${current.length === 1 ? '' : 'es'} en el mapa`;
     renderArbolado();
     updateZone();
   }
@@ -217,7 +237,7 @@ export async function renderMapa(main, params = {}) {
   tm.invalidate();
 
   // atajo: cerrar drawer con Escape
-  main._escHandler = e => { if (e.key === 'Escape') closeDrawer(); };
+  main._escHandler = e => { if (e.key === 'Escape') { closeDrawer(); cerrarFiltros(); } };
   document.addEventListener('keydown', main._escHandler);
 }
 
@@ -226,10 +246,14 @@ function segBtn(label, on, onClick) {
 }
 
 // ---------- Panel de filtros ----------
-function buildFilters(panel, species, stats, filters, apply) {
-  panel.append(el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px' }, [
+function buildFilters(panel, species, stats, filters, apply, cerrar) {
+  panel.append(el('div', { class: 'filters-head' }, [
     el('strong', { html: `${ICON.leaf} Filtros` }),
-    el('button', { class: 'btn btn-ghost btn-sm', text: 'Limpiar', onclick: () => { clearAll(); apply(); } }),
+    el('div', { style: 'display:flex;gap:6px;align-items:center' }, [
+      el('button', { class: 'btn btn-ghost btn-sm', text: 'Limpiar', onclick: () => { clearAll(); apply(); } }),
+      el('button', { class: 'btn-icon filters-close', type: 'button', 'aria-label': 'Cerrar filtros', onclick: () => cerrar(),
+        html: '<svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>' }),
+    ]),
   ]));
 
   // --- Especies (con buscador) ---
@@ -318,5 +342,6 @@ function rangeRow(minKey, maxKey, filters, apply, lo, hi) {
 
 export function cleanupMapa(main) {
   if (main._escHandler) document.removeEventListener('keydown', main._escHandler);
+  if (main._roTopbar) { main._roTopbar.disconnect(); main._roTopbar = null; }
   if (main._map) { main._map.destroy(); main._map = null; }
 }
