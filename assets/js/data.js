@@ -71,9 +71,11 @@ export const getTreesBySpecies = slug => state.trees.filter(f => f.properties.sp
 
 // ---- Filtrado del mapa ----
 export function filterTrees(f) {
-  const { species, sectores, hMin, hMax, dMin, dMax, soloIdentificadas, soloNativas } = f;
+  const { species, sectores, hMin, hMax, dMin, dMax, soloIntroducidas, soloNativas } = f;
   const nativeSlugs = soloNativas
     ? new Set(state.species.filter(s => s.origen === 'Nativa').map(s => s.slug)) : null;
+  const introSlugs = soloIntroducidas
+    ? new Set(state.species.filter(s => s.origen === 'Introducida').map(s => s.slug)) : null;
   return state.trees.filter(t => {
     const p = t.properties;
     if (species && species.size && !species.has(p.sp)) return false;
@@ -82,7 +84,7 @@ export function filterTrees(f) {
     if (hMax != null && (p.hT == null || p.hT > hMax)) return false;
     if (dMin != null && (p.dap == null || p.dap < dMin)) return false;
     if (dMax != null && (p.dap == null || p.dap > dMax)) return false;
-    if (soloIdentificadas && !p.idf) return false;
+    if (introSlugs && !introSlugs.has(p.sp)) return false;
     if (nativeSlugs && !nativeSlugs.has(p.sp)) return false;
     return true;
   });

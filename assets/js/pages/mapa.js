@@ -13,7 +13,7 @@ export async function renderMapa(main, params = {}) {
   const species = getSpecies();
   const stats = getStats();
 
-  const filters = { species: new Set(), sectores: new Set(), hMin: null, hMax: null, dMin: null, dMax: null, soloIdentificadas: false, soloNativas: false };
+  const filters = { species: new Set(), sectores: new Set(), hMin: null, hMax: null, dMin: null, dMax: null, soloIntroducidas: false, soloNativas: false };
   if (params.especie) filters.species.add(params.especie);
 
   // ---------- Layout ----------
@@ -139,7 +139,7 @@ export async function renderMapa(main, params = {}) {
     const cnt = pillCount.querySelector('#mp-count');
     if (cnt) cnt.innerHTML = `<b>${fmt(current.length)}</b> de ${fmt(getTrees().length)} árboles`;
     const activos = filters.species.size + filters.sectores.size + [filters.hMin, filters.hMax, filters.dMin, filters.dMax].filter(v => v != null).length
-      + (filters.soloIdentificadas ? 1 : 0) + (filters.soloNativas ? 1 : 0);
+      + (filters.soloIntroducidas ? 1 : 0) + (filters.soloNativas ? 1 : 0);
     badgeFiltros.hidden = !activos; badgeFiltros.textContent = activos;
     verResultados.textContent = `Ver ${fmt(current.length)} árbol${current.length === 1 ? '' : 'es'} en el mapa`;
     renderArbolado();
@@ -309,8 +309,8 @@ function buildFilters(panel, species, stats, filters, apply, cerrar) {
       el('span', { text: 'Solo especies nativas' }),
     ]),
     el('label', { class: 'check' }, [
-      el('input', { type: 'checkbox', onchange: e => { filters.soloIdentificadas = e.target.checked; apply(); } }),
-      el('span', { text: 'Solo identificadas botánicamente' }),
+      el('input', { type: 'checkbox', onchange: e => { filters.soloIntroducidas = e.target.checked; apply(); } }),
+      el('span', { text: 'Solo especies introducidas' }),
     ]),
   );
   panel.append(gA.details);
@@ -320,7 +320,7 @@ function buildFilters(panel, species, stats, filters, apply, cerrar) {
   function clearAll() {
     filters.species.clear(); filters.sectores.clear();
     filters.hMin = filters.hMax = filters.dMin = filters.dMax = null;
-    filters.soloIdentificadas = filters.soloNativas = false;
+    filters.soloIntroducidas = filters.soloNativas = false;
     panel.querySelectorAll('input[type=checkbox]').forEach(c => (c.checked = false));
     panel.querySelectorAll('input[type=number]').forEach(c => (c.value = ''));
   }
